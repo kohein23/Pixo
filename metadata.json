@@ -1,0 +1,6 @@
+{
+  "name": "Pixoo-64 Simulator",
+  "description": "A beautiful, professional, and minimalist Pixoo-64 display simulator and dashboard.",
+  "requestFramePermissions": ["screen-wake-lock"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
