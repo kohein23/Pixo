@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { PixooState, WeatherData, QuoteData } from '../types';
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 
 const PIXEL_ART: Record<string, string[]> = {
   sun: [
@@ -147,16 +147,26 @@ interface Props {
   weather: WeatherData;
   quote?: QuoteData;
   onQuoteClick?: () => void;
+  isFullscreen: boolean;
+  setIsFullscreen: (val: boolean) => void;
+  isExitingViaButtonRef: React.MutableRefObject<boolean>;
 }
 
-export default function PixooSimulator({ state, weather, quote, onQuoteClick }: Props) {
+export default function PixooSimulator({ 
+  state, 
+  weather, 
+  quote, 
+  onQuoteClick, 
+  isFullscreen, 
+  setIsFullscreen,
+  isExitingViaButtonRef 
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef(state);
   const weatherRef = useRef(weather);
   const quoteRef = useRef(quote);
   const onQuoteClickRef = useRef(onQuoteClick);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const photoImageRef = useRef<HTMLImageElement | null>(null);
 
   // Keep ref in sync to avoid restarting the animation loop
@@ -181,20 +191,64 @@ export default function PixooSimulator({ state, weather, quote, onQuoteClick }: 
 
   useEffect(() => {
     const handleFullscreenChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      const isFull = !!(document.fullscreenElement || (document as any).webkitFullscreenElement);
+      setIsFullscreen(isFull);
+      if (isFull) {
+        document.body.classList.add('is-fullscreen');
+      } else {
+        document.body.classList.remove('is-fullscreen');
+      }
     };
     
     document.addEventListener('fullscreenchange', handleFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
-  }, []);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      document.body.classList.remove('is-fullscreen');
+    };
+  }, [setIsFullscreen]);
 
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      containerRef.current?.requestFullscreen().catch((err) => {
-        console.error(`Error attempting to enable fullscreen: ${err.message}`);
-      });
+  const toggleFullscreen = async () => {
+    const isCurrentlyFull = isFullscreen || !!(document.fullscreenElement || (document as any).webkitFullscreenElement);
+    if (!isCurrentlyFull) {
+      // Enter fullscreen: navigationUI: 'hide' instructs mobile browser to hide notification bar and nav bar
+      const elem = containerRef.current || document.documentElement;
+      try {
+        if (elem.requestFullscreen) {
+          await elem.requestFullscreen({ navigationUI: 'hide' });
+        } else if ((elem as any).webkitRequestFullscreen) {
+          await (elem as any).webkitRequestFullscreen();
+        } else if ((elem as any).mozRequestFullScreen) {
+          await (elem as any).mozRequestFullScreen();
+        } else if ((elem as any).msRequestFullscreen) {
+          await (elem as any).msRequestFullscreen();
+        }
+      } catch (err) {
+        console.warn('Native requestFullscreen failed, using CSS fullscreen:', err);
+      }
+      setIsFullscreen(true);
+      document.body.classList.add('is-fullscreen');
+      window.history.pushState({ isFullscreen: true }, '');
     } else {
-      document.exitFullscreen();
+      // Exit fullscreen
+      isExitingViaButtonRef.current = true;
+      try {
+        if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if ((document as any).webkitExitFullscreen) {
+            await (document as any).webkitExitFullscreen();
+          }
+        }
+      } catch (err) {
+        console.warn('Native exitFullscreen failed:', err);
+      }
+      setIsFullscreen(false);
+      document.body.classList.remove('is-fullscreen');
+      if (window.history.state?.isFullscreen) {
+        window.history.back();
+      }
     }
   };
 
@@ -676,7 +730,7 @@ export default function PixooSimulator({ state, weather, quote, onQuoteClick }: 
       ref={containerRef}
       className={
         isFullscreen
-          ? 'flex items-center justify-center w-screen h-[100dvh] bg-black m-0 p-0'
+          ? 'fixed inset-0 z-50 flex items-center justify-center w-screen h-screen h-[100dvh] bg-black m-0 p-0 overflow-hidden select-none'
           : 'relative p-5 sm:p-7 pb-10 sm:pb-14 bg-[#1a1a1c] rounded-[2.5rem] border-[8px] border-[#0a0a0b] ring-1 ring-[#2a2a2c] w-full max-w-4xl mx-auto transition-shadow duration-500 group'
       }
       style={{ boxShadow: isFullscreen ? 'none' : `0 25px 50px -12px rgba(0,0,0,0.8), 0 0 60px ${state.color}15` }}
@@ -715,10 +769,23 @@ export default function PixooSimulator({ state, weather, quote, onQuoteClick }: 
       {!isFullscreen && (
         <button
           onClick={toggleFullscreen}
-          className="absolute top-8 right-8 z-20 p-2 bg-black/40 hover:bg-black/80 rounded-full text-zinc-400 hover:text-white backdrop-blur-sm transition-all opacity-0 hover:opacity-100 focus:opacity-100 group-hover:opacity-100"
+          className="absolute top-8 right-8 z-20 p-2.5 bg-black/50 hover:bg-black/80 active:scale-95 rounded-full text-zinc-400 hover:text-white backdrop-blur-sm border border-white/10 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
           title="Full Screen"
+          aria-label="Enter Full Screen"
         >
           <Maximize2 size={16} />
+        </button>
+      )}
+
+      {/* Exit Fullscreen Button */}
+      {isFullscreen && (
+        <button
+          onClick={toggleFullscreen}
+          className="absolute top-4 right-4 z-50 p-2.5 bg-black/60 hover:bg-black/90 active:scale-95 rounded-full text-zinc-400 hover:text-white backdrop-blur-md border border-white/10 transition-all opacity-40 hover:opacity-100 focus:opacity-100"
+          title="Exit Full Screen"
+          aria-label="Exit Full Screen"
+        >
+          <Minimize2 size={18} />
         </button>
       )}
     </div>
